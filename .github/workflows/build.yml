@@ -1,0 +1,163 @@
+# Builds LGPL FFmpeg (via the archived ffmpeg-kit v6.0 scripts) for ClipForge.
+#
+# Contents: FFmpeg 6.0 + FreeType + FriBidi, with the platforms' own hardware
+# H.264/HEVC (Android MediaCodec, Apple VideoToolbox). No GPL code: x264/x265
+# and other GPL libraries are never enabled.
+#
+# Run it from the Actions tab ("Run workflow"), or push a tag like v6.0-cf1 to
+# also publish a GitHub Release with SHA256SUMS and a build-provenance attestation.
+
+name: build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+env:
+  FFMPEG_KIT_REPO: https://github.com/arthenica/ffmpeg-kit.git
+  FFMPEG_KIT_REF: v6.0
+  # common, LGPL-only external libraries
+  LIBS: --enable-freetype --enable-fribidi
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch ffmpeg-kit source
+        run: |
+          git clone --depth 1 --branch "$FFMPEG_KIT_REF" "$FFMPEG_KIT_REPO" kit
+          echo "ffmpeg-kit commit: $(git -C kit rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq autoconf automake libtool pkg-config curl git cmake gcc gperf texinfo yasm nasm bison autogen wget autopoint meson ninja-build ragel groff gtk-doc-tools libtasn1-bin
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --uninstall "cmake;3.10.2.4988404" "cmake;3.18.1" || true
+
+      - name: Android NDK r25b
+        run: |
+          curl -sSfL https://dl.google.com/android/repository/android-ndk-r25b-linux.zip -o ndk.zip
+          unzip -q ndk.zip -d .ndk
+          echo "ANDROID_NDK_ROOT=$PWD/.ndk/android-ndk-r25b" >> "$GITHUB_ENV"
+
+      - name: Build (arm64-v8a + x86_64, API 24)
+        working-directory: kit
+        run: |
+          ./android.sh --api-level=24 \
+            --disable-arm-v7a --disable-arm-v7a-neon --disable-x86 \
+            --enable-android-media-codec --enable-android-zlib \
+            $LIBS
+
+      - name: Build log
+        if: always()
+        run: tail -200 kit/build.log || true
+
+      - name: FFmpeg configure log
+        if: failure()
+        run: tail -80 kit/src/ffmpeg/ffbuild/config.log || true
+
+      - name: Collect
+        run: |
+          mkdir -p out
+          cp kit/prebuilt/bundle-android-aar/ffmpeg-kit/ffmpeg-kit.aar out/ffmpeg-kit-android-clipforge.aar
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: out/
+
+  ios:
+    runs-on: macos-14
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch ffmpeg-kit source
+        run: |
+          git clone --depth 1 --branch "$FFMPEG_KIT_REF" "$FFMPEG_KIT_REPO" kit
+          echo "ffmpeg-kit commit: $(git -C kit rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Prerequisites
+        run: |
+          brew install autoconf automake libtool pkg-config curl git cmake nasm || true
+          xcodebuild -version | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Build (arm64 device + arm64/x86_64 simulator, iOS 12.1)
+        working-directory: kit
+        run: |
+          ./ios.sh --xcframework --target=12.1 \
+            --disable-armv7 --disable-armv7s --disable-arm64e --disable-i386 \
+            --disable-arm64-mac-catalyst --disable-x86-64-mac-catalyst \
+            --enable-ios-audiotoolbox --enable-ios-avfoundation --enable-ios-videotoolbox \
+            --enable-ios-zlib --enable-ios-bzip2 --enable-ios-libiconv \
+            $LIBS
+
+      - name: Build log
+        if: always()
+        run: tail -200 kit/build.log || true
+
+      - name: FFmpeg configure log
+        if: failure()
+        run: tail -80 kit/src/ffmpeg/ffbuild/config.log || true
+
+      - name: Collect (xcframeworks at zip root, as expo-ffmpeg expects)
+        run: |
+          mkdir -p out
+          cd kit/prebuilt/bundle-apple-xcframework-ios
+          ls
+          zip -qry "$GITHUB_WORKSPACE/out/ffmpeg-kit-ios-clipforge.zip" *.xcframework
+          ls -la "$GITHUB_WORKSPACE/out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: out/
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, ios]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/ffmpeg-kit-android-clipforge.aar
+            dist/ffmpeg-kit-ios-clipforge.zip
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file NOTICE.md
