@@ -6,7 +6,7 @@ These binaries are built unmodified by the GitHub Actions workflow in this repos
 | Component | Version | Source | Licence |
 | --- | --- | --- | --- |
 | ffmpeg-kit | v6.0 | https://github.com/arthenica/ffmpeg-kit (tag `v6.0`) | LGPL-3.0 |
-| FFmpeg | n6.0 | https://github.com/arthenica/FFmpeg (tag `n6.0`, fetched by ffmpeg-kit) | LGPL-2.1-or-later |
+| FFmpeg | n6.0 | https://github.com/arthenica/FFmpeg (tag `n6.0`, fetched by ffmpeg-kit) | LGPL-3.0-or-later (built with `--enable-version3`) |
 | FreeType | 2.13.0 | https://github.com/arthenica/freetype2 (tag `VER-2-13-0`) | FreeType License (FTL) |
 | FriBidi | 1.0.13 | https://github.com/arthenica/fribidi (tag `v1.0.13`) | LGPL-2.1-or-later |
 
