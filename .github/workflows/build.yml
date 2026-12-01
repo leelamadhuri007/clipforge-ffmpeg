@@ -11,6 +11,12 @@ name: build
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Which platform to build
+        type: choice
+        options: [all, android, ios]
+        default: all
   push:
     tags: ['v*']
 
@@ -25,6 +31,7 @@ permissions:
 
 jobs:
   android:
+    if: github.event_name == 'push' || inputs.platform != 'ios'
     runs-on: ubuntu-22.04
     timeout-minutes: 180
     steps:
@@ -80,7 +87,9 @@ jobs:
           path: out/
 
   ios:
-    runs-on: macos-14
+    if: github.event_name == 'push' || inputs.platform != 'android'
+    # macos-14 images were retired; macos-15 is the current Apple Silicon image
+    runs-on: macos-15
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
