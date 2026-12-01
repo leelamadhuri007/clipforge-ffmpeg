@@ -23,8 +23,8 @@ on:
 env:
   FFMPEG_KIT_REPO: https://github.com/arthenica/ffmpeg-kit.git
   FFMPEG_KIT_REF: v6.0
-  # common, LGPL-only external libraries
-  LIBS: --enable-freetype --enable-fribidi
+  # common, LGPL-only external libraries (not "LIBS": autoconf reads that as linker input)
+  KIT_LIBS: --enable-freetype --enable-fribidi
 
 permissions:
   contents: read
@@ -65,7 +65,7 @@ jobs:
           ./android.sh --api-level=24 \
             --disable-arm-v7a --disable-arm-v7a-neon --disable-x86 \
             --enable-android-media-codec --enable-android-zlib \
-            $LIBS
+            $KIT_LIBS
 
       - name: Build log
         if: always()
@@ -115,7 +115,7 @@ jobs:
             --disable-arm64-mac-catalyst --disable-x86-64-mac-catalyst \
             --enable-ios-audiotoolbox --enable-ios-avfoundation --enable-ios-videotoolbox \
             --enable-ios-zlib --enable-ios-bzip2 --enable-ios-libiconv \
-            $LIBS
+            $KIT_LIBS
 
       - name: Build log
         if: always()
