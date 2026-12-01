@@ -71,9 +71,12 @@ jobs:
         if: always()
         run: tail -200 kit/build.log || true
 
-      - name: FFmpeg configure log
+      - name: Configure logs
         if: failure()
-        run: tail -80 kit/src/ffmpeg/ffbuild/config.log || true
+        run: |
+          for f in kit/src/*/config.log kit/src/ffmpeg/ffbuild/config.log; do
+            [ -f "$f" ] && { echo "===== $f"; grep -n -B3 -A25 "checking whether the C compiler works" "$f" | head -60; tail -40 "$f"; }
+          done; true
 
       - name: Collect
         run: |
